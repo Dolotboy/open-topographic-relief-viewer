@@ -106,6 +106,9 @@ class ReliefApp:
         self.contour_components: list[tuple[np.ndarray, np.ndarray]] = []
         self.selected_contour_index = 0
         self.manual_contour_values: dict[int, float] = {}
+        self.mesh_vertices: np.ndarray | None = None
+        self.mesh_faces: np.ndarray | None = None
+        self.mesh_colors: np.ndarray | None = None
         self._updating_manual_value = False
         self._build_ui()
         self._draw_empty()
@@ -127,6 +130,10 @@ class ReliefApp:
             command=self._toggle_background,
         )
         self.background_button.pack(side="right", padx=(0, 8))
+        self.export_obj_button = ttk.Button(header, text="Export OBJ…", command=self.export_obj, state="disabled")
+        self.export_obj_button.pack(side="right", padx=(0, 8))
+        self.export_stl_button = ttk.Button(header, text="Export STL…", command=self.export_stl, state="disabled")
+        self.export_stl_button.pack(side="right", padx=(0, 8))
         ttk.Button(header, text="Choose an image…", command=self.open_image).pack(side="right")
         controls = ttk.Frame(outer)
         controls.pack(fill="x", pady=(0, 10))
@@ -182,6 +189,67 @@ class ReliefApp:
         canvas_widget.bind("<Button-4>", self._zoom_with_wheel)
         canvas_widget.bind("<Button-5>", self._zoom_with_wheel)
         ttk.Label(outer, text="Tip: drag to rotate; use the mouse wheel to zoom.", foreground="#666").pack(anchor="w", pady=(8, 0))
+
+    def _export_mesh(self) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        if self.mesh_vertices is None or self.mesh_faces is None or self.mesh_colors is None:
+            messagebox.showerror("Export unavailable", "Load an image before exporting the relief.", parent=self.root)
+            return None
+        return self.mesh_vertices, self.mesh_faces, self.mesh_colors
+
+    def export_obj(self) -> None:
+        mesh = self._export_mesh()
+        if mesh is None:
+            return
+        vertices, faces, colors = mesh
+        path = filedialog.asksaveasfilename(
+            title="Export relief as OBJ",
+            defaultextension=".obj",
+            filetypes=[("Wavefront OBJ", "*.obj")],
+            initialfile=f"{Path(self.filename).stem}.obj",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as output:
+                output.write("# 3D relief exported from Image to 3D Relief\n")
+                for (x, y, z), (red, green, blue) in zip(vertices, colors):
+                    output.write(f"v {x:.6f} {y:.6f} {z:.6f} {red:.5f} {green:.5f} {blue:.5f}\n")
+                for a, b, c in faces:
+                    output.write(f"f {a + 1} {b + 1} {c + 1}\n")
+            messagebox.showinfo("Export complete", f"OBJ saved to:\n{path}\nVertex colors are included where supported by the viewer.", parent=self.root)
+        except OSError as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self.root)
+
+    def export_stl(self) -> None:
+        mesh = self._export_mesh()
+        if mesh is None:
+            return
+        vertices, faces, _colors = mesh
+        path = filedialog.asksaveasfilename(
+            title="Export relief as STL",
+            defaultextension=".stl",
+            filetypes=[("STL mesh", "*.stl")],
+            initialfile=f"{Path(self.filename).stem}.stl",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="ascii", newline="\n") as output:
+                output.write("solid relief\n")
+                for face in faces:
+                    triangle = vertices[face]
+                    normal = np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
+                    length = float(np.linalg.norm(normal))
+                    if length:
+                        normal /= length
+                    output.write(f"  facet normal {normal[0]:.7e} {normal[1]:.7e} {normal[2]:.7e}\n    outer loop\n")
+                    for x, y, z in triangle:
+                        output.write(f"      vertex {x:.7e} {y:.7e} {z:.7e}\n")
+                    output.write("    endloop\n  endfacet\n")
+                output.write("endsolid relief\n")
+            messagebox.showinfo("Export complete", f"STL saved to:\n{path}\nSTL contains geometry only; it does not store the image colors.", parent=self.root)
+        except OSError as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self.root)
 
     def _zoom_with_wheel(self, event) -> None:
         if self.image is None:
@@ -266,6 +334,8 @@ class ReliefApp:
                 self.color_image = flattened.copy()
             self.filename = path
             self.sample_color_button.configure(state="normal")
+            self.export_obj_button.configure(state="normal")
+            self.export_stl_button.configure(state="normal")
             self.manual_contour_values.clear()
             self.selected_contour_index = 0
             self._refresh_contour_components()
@@ -726,6 +796,18 @@ class ReliefApp:
         else:
             vertical_unit = self.contour_interval or 1.0
         Z = height_map * self.elevation.get() * min(width, height) * 0.02 * vertical_unit
+        # Keep the exact currently displayed relief available to mesh exporters.
+        self.mesh_vertices = np.column_stack((X.ravel(), Y.ravel(), Z.ravel()))
+        row, column = np.indices((height - 1, width - 1))
+        top_left = row * width + column
+        top_right = top_left + 1
+        bottom_left = top_left + width
+        bottom_right = bottom_left + 1
+        self.mesh_faces = np.stack((
+            np.column_stack((top_left.ravel(), bottom_left.ravel(), top_right.ravel())),
+            np.column_stack((top_right.ravel(), bottom_left.ravel(), bottom_right.ravel())),
+        ), axis=1).reshape(-1, 3)
+        self.mesh_colors = colors.reshape(-1, 3)
         # plot_surface assigns one colour to each quad, so average its corners.
         facecolors = (colors[:-1, :-1] + colors[1:, :-1] + colors[:-1, 1:] + colors[1:, 1:]) / 4
         if self.contour_components:
