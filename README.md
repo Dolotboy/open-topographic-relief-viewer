@@ -27,6 +27,14 @@ The interval prompt accepts a positive number or a blank value. A supplied inter
 
 The display resolution is reduced automatically to keep interaction smooth. Drag over the plot to rotate the view; scroll up to zoom in and down to zoom out.
 
+## Exporting a 3D model
+
+After loading an image, use **Export STL…** or **Export OBJ…** in the top-right corner and choose where to save the model. Both formats export the current relief surface at the app's display resolution (up to `display.max_side` pixels per side). Changes to the elevation slider, inversion, contour color, or manually assigned contour altitudes are reflected in the next export.
+
+The model's horizontal coordinates are in image-grid units, and its vertical coordinates use the same scale as the displayed relief. A supplied contour interval is incorporated into the height values; otherwise, heights are relative. The exported mesh is the top surface only, with no base thickness.
+
+OBJ files include the source image's RGB color as per-vertex color data. Some OBJ viewers display vertex colors and some ignore them. STL stores geometry only, so it does not preserve the map's colors or texture.
+
 ## Configuration
 
 Edit `config.json` beside `app.py` and restart the app to apply changes. Colors use CSS hex notation. `elevation.slider_max` sets the elevation slider's maximum. Under `contours`, `color_tolerance` is the starting slider value and `color_tolerance_max` its maximum; setting the slider to zero now means exact hue matching. `minimum_component_pixels` filters tiny pixel clusters, while `minimum_contour_span_fraction` discards detections shorter than that fraction of the image's longest dimension. Lower this fraction to keep shorter real contours; raise it to reject more isolated fragments. `closing_size` joins very small pixel gaps. The `stitch_*` settings control how far apart contour fragments may be, how much their predicted position and direction may differ, and how candidates are ranked. `hue_tolerance_*` and `minimum_saturation_*` tune color matching. `display.max_side` and `display.height_smoothing` adjust mesh resolution and smoothing.
